@@ -1,0 +1,38 @@
+name: Build PSP EBOOT
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/pspdev/pspdev:latest
+    strategy:
+      matrix:
+        variant: [video, audio]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar libjpeg
+        run: psp-pacman -Syu --noconfirm libjpeg-turbo || psp-pacman -S --noconfirm libjpeg
+
+      - name: Compilar (${{ matrix.variant }})
+        run: |
+          if [ "${{ matrix.variant }}" = "audio" ]; then
+            make USE_AUDIO=1
+          else
+            make
+          fi
+
+      - name: Armar carpeta del juego
+        run: |
+          mkdir -p dist/Airship
+          cp EBOOT.PBP dist/Airship/
+          [ -d data ] && cp -r data dist/Airship/ || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Airship-${{ matrix.variant }}
+          path: dist/
