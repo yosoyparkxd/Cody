@@ -16,10 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Localizar el proyecto
+      - name: Localizar el proyecto (descomprime el zip si hace falta)
         run: |
-          F=$(find . -name settings.gradle -not -path '*/.git/*' | head -n1)
-          test -n "$F" || { echo "No se encontró settings.gradle en el repo"; find . -maxdepth 2 -not -path './.git*'; exit 1; }
+          if ! find . -name settings.gradle -not -path './.git/*' | grep -q .; then
+            Z=$(find . -maxdepth 1 -name '*.zip' | head -n1)
+            test -n "$Z" || { echo "No hay settings.gradle ni ningún .zip en el repo"; find . -maxdepth 2 -not -path './.git*'; exit 1; }
+            echo "Descomprimiendo $Z"
+            mkdir -p _proyecto
+            unzip -q "$Z" -d _proyecto
+          fi
+          F=$(find . -name settings.gradle -not -path './.git/*' | head -n1)
+          test -n "$F" || { echo "El zip no contiene settings.gradle"; find . -maxdepth 3 -not -path './.git*'; exit 1; }
           DIR=$(dirname "$F")
           echo "Proyecto en: $DIR"
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
