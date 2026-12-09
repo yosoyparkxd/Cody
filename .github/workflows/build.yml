@@ -16,6 +16,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Localizar el proyecto
+        run: |
+          F=$(find . -name settings.gradle -not -path '*/.git/*' | head -n1)
+          test -n "$F" || { echo "No se encontró settings.gradle en el repo"; find . -maxdepth 2 -not -path './.git*'; exit 1; }
+          DIR=$(dirname "$F")
+          echo "Proyecto en: $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,6 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          cd "$PROJECT_DIR"
           TAG="${{ github.event.inputs.ruffle_tag }}"
           if [ -z "$TAG" ]; then
             TAG=$(gh release list --repo ruffle-rs/ruffle --limit 1 --json tagName -q '.[0].tagName')
@@ -50,9 +59,11 @@ jobs:
           ls "$DEST"
 
       - name: Compilar APK
-        run: gradle assembleRelease --no-daemon
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: CodyJones-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
