@@ -20,15 +20,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Busca el Makefile del proyecto PSP (raíz o subcarpeta, p. ej. psp_airship/)
+      # Busca el Makefile del proyecto PSP. Si el repo solo tiene un .zip, lo descomprime.
       - name: Localizar proyecto
         id: proj
         shell: bash
         run: |
-          DIR=""
-          for MK in $(find . -maxdepth 4 -iname Makefile -not -path './.git/*'); do
-            if grep -q "build.mak" "$MK"; then DIR=$(dirname "$MK"); break; fi
-          done
+          find_dir() {
+            for MK in $(find . -maxdepth 4 -iname Makefile -not -path './.git/*'); do
+              if grep -q "build.mak" "$MK"; then dirname "$MK"; return 0; fi
+            done
+            return 1
+          }
+          DIR=$(find_dir || true)
+          if [ -z "$DIR" ]; then
+            for Z in $(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*'); do
+              echo "Descomprimiendo $Z ..."
+              if command -v unzip >/dev/null 2>&1; then unzip -oq "$Z" -d "$(dirname "$Z")"
+              elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e "$Z" "$(dirname "$Z")"
+              elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$Z" -C "$(dirname "$Z")"
+              else
+                (apk add --no-cache unzip || (apt-get update && apt-get install -y unzip)) >/dev/null 2>&1
+                unzip -oq "$Z" -d "$(dirname "$Z")"
+              fi
+            done
+            DIR=$(find_dir || true)
+          fi
           if [ -z "$DIR" ]; then
             echo "::error::No se encontró un Makefile de PSP (con build.mak) en el repo. Contenido:"
             find . -maxdepth 3 -not -path './.git/*'
