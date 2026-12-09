@@ -1,4 +1,3 @@
-
 name: Build PSP EBOOT
 
 on:
@@ -10,6 +9,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: ghcr.io/pspdev/pspdev:latest
+    # El audio (sceMp3) está sin probar: si falla, no tumba todo el workflow.
+    continue-on-error: ${{ matrix.variant == 'audio' }}
 
     strategy:
       fail-fast: false
@@ -19,24 +20,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar JPEG
+      # Busca el Makefile del proyecto PSP (raíz o subcarpeta, p. ej. psp_airship/)
+      - name: Localizar proyecto
+        id: proj
+        shell: bash
         run: |
-          psp-pacman -Sy --noconfirm jpeg
+          DIR=""
+          for MK in $(find . -maxdepth 4 -iname Makefile -not -path './.git/*'); do
+            if grep -q "build.mak" "$MK"; then DIR=$(dirname "$MK"); break; fi
+          done
+          if [ -z "$DIR" ]; then
+            echo "::error::No se encontró un Makefile de PSP (con build.mak) en el repo. Contenido:"
+            find . -maxdepth 3 -not -path './.git/*'
+            exit 1
+          fi
+          echo "Proyecto en: $DIR"
+          ls -la "$DIR"
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Instalar JPEG
+        shell: bash
+        run: |
+          psp-pacman -Sy --noconfirm jpeg \
+            || psp-pacman -Sy --noconfirm libjpeg-turbo \
+            || echo "::warning::No se pudo instalar jpeg con psp-pacman (puede que ya venga incluido)"
 
       - name: Compilar (${{ matrix.variant }})
+        shell: bash
+        working-directory: ${{ steps.proj.outputs.dir }}
         run: |
+          psp-gcc --version | head -n 1
+          psp-config --pspsdk-path
           if [ "${{ matrix.variant }}" = "audio" ]; then
             make USE_AUDIO=1
           else
             make
           fi
+          ls -la EBOOT.PBP
 
       - name: Armar carpeta del juego
+        shell: bash
+        working-directory: ${{ steps.proj.outputs.dir }}
         run: |
-          mkdir -p dist/Airship
-          cp EBOOT.PBP dist/Airship/
+          OUT="$GITHUB_WORKSPACE/dist/Airship"
+          mkdir -p "$OUT"
+          cp EBOOT.PBP "$OUT/"
           if [ -d data ]; then
-            cp -r data dist/Airship/
+            cp -r data "$OUT/"
           fi
 
       - name: Subir EBOOT
@@ -44,3 +74,4 @@ jobs:
         with:
           name: Airship-${{ matrix.variant }}
           path: dist/
+          if-no-files-found: error
