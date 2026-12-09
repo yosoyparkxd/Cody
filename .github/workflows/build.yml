@@ -1,3 +1,4 @@
+
 name: Build PSP EBOOT
 
 on:
@@ -9,14 +10,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: ghcr.io/pspdev/pspdev:latest
+
     strategy:
+      fail-fast: false
       matrix:
         variant: [video, audio]
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalar libjpeg
-        run: psp-pacman -Syu --noconfirm libjpeg-turbo || psp-pacman -S --noconfirm libjpeg
+      - name: Instalar JPEG
+        run: |
+          psp-pacman -Sy --noconfirm jpeg
 
       - name: Compilar (${{ matrix.variant }})
         run: |
@@ -30,9 +35,12 @@ jobs:
         run: |
           mkdir -p dist/Airship
           cp EBOOT.PBP dist/Airship/
-          [ -d data ] && cp -r data dist/Airship/ || true
+          if [ -d data ]; then
+            cp -r data dist/Airship/
+          fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Subir EBOOT
+        uses: actions/upload-artifact@v4
         with:
           name: Airship-${{ matrix.variant }}
           path: dist/
