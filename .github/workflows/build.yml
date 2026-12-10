@@ -20,39 +20,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Busca el Makefile del proyecto PSP. Si el repo solo tiene un .zip, lo descomprime.
+      # Descomprime TODOS los .zip del repo en su misma carpeta (sin sobrescribir lo ya extraído).
+      # Los 2 zips del port se fusionan en psp_airship/ (el zip 2 solo añade data/frames2.bin).
+      - name: Descomprimir zips
+        shell: bash
+        run: |
+          for Z in $(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*' | sort); do
+            D="$(dirname "$Z")"
+            echo "Descomprimiendo $Z -> $D"
+            if command -v unzip >/dev/null 2>&1; then unzip -nq "$Z" -d "$D" || true
+            elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e "$Z" "$D"
+            elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$Z" -C "$D"
+            else
+              (apk add --no-cache unzip || (apt-get update && apt-get install -y unzip)) >/dev/null 2>&1
+              unzip -nq "$Z" -d "$D" || true
+            fi
+          done
+
+      # Busca el Makefile del proyecto PSP (el que usa build.mak).
       - name: Localizar proyecto
         id: proj
         shell: bash
         run: |
-          find_dir() {
-            for MK in $(find . -maxdepth 4 -iname Makefile -not -path './.git/*'); do
-              if grep -q "build.mak" "$MK"; then dirname "$MK"; return 0; fi
-            done
-            return 1
-          }
-          DIR=$(find_dir || true)
-          if [ -z "$DIR" ]; then
-            for Z in $(find . -maxdepth 2 -iname '*.zip' -not -path './.git/*'); do
-              echo "Descomprimiendo $Z ..."
-              if command -v unzip >/dev/null 2>&1; then unzip -oq "$Z" -d "$(dirname "$Z")"
-              elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e "$Z" "$(dirname "$Z")"
-              elif command -v bsdtar >/dev/null 2>&1; then bsdtar -xf "$Z" -C "$(dirname "$Z")"
-              else
-                (apk add --no-cache unzip || (apt-get update && apt-get install -y unzip)) >/dev/null 2>&1
-                unzip -oq "$Z" -d "$(dirname "$Z")"
-              fi
-            done
-            DIR=$(find_dir || true)
-          fi
+          DIR=""
+          for MK in $(find . -maxdepth 4 -iname Makefile -not -path './.git/*'); do
+            if grep -q "build.mak" "$MK"; then DIR="$(dirname "$MK")"; break; fi
+          done
           if [ -z "$DIR" ]; then
             echo "::error::No se encontró un Makefile de PSP (con build.mak) en el repo. Contenido:"
             find . -maxdepth 3 -not -path './.git/*'
             exit 1
           fi
           echo "Proyecto en: $DIR"
-          ls -la "$DIR"
+          ls -la "$DIR" "$DIR/data" 2>/dev/null || true
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      # Comprueba que los datos del juego estén completos (zip 1 + zip 2).
+      - name: Verificar datos
+        shell: bash
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: |
+          [ -f data/logic.txt ]  || echo "::warning::Falta data/logic.txt (zip 1)"
+          [ -f data/frames.bin ] || echo "::warning::Falta data/frames.bin (zip 1)"
+          if [ ! -f data/frames2.bin ]; then
+            echo "::warning::Falta data/frames2.bin: sube también el zip 2 (datos parte 2) o el juego quedará cortado."
+          fi
+          [ -d data/audio ] || echo "::warning::Falta data/audio (zip 1)"
+          du -sh data 2>/dev/null || true
 
       - name: Instalar JPEG
         shell: bash
